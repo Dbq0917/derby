@@ -22,24 +22,38 @@ const {
   templates,
 } = derbyTemplates;
 
+let nextPageContextId = 1;
+
 export abstract class Page extends Controller {
   model: RootModel;
   params: Readonly<PageParams>;
   context: Context;
   create: (model: Model, dom: any) => void;
   init?: (model: Model) => void;
+  _contextId: string;
+  _generation: number;
+  _isDestroyed: boolean;
   _components: Record<string, components.Component>
   _eventModel: any;
   _removeModelListeners: () => void = () => {};
   page: Page;
 
   constructor(app: App, model: Model) {
-    super(app, null, model);
+    const contextId = 'derby-page-' + nextPageContextId++;
+    const pageModel = typeof model.context === 'function'
+      ? model.context(contextId) as unknown as RootModel
+      : model as RootModel;
+    // Racer child models normally receive their data when scoped with `at()`.
+    // The page model is unscoped, so point it at the root data explicitly.
+    (pageModel as any).data = (model as any).data;
+    super(app, null, pageModel);
+    this._contextId = contextId;
     this.params = null;
+    this._isDestroyed = false;
     this._eventModel = null;
     this._removeModelListeners = () => {};
     this._components = {};
-    if (this.init) this.init(model);
+    if (this.init) this.init(pageModel);
     this.context = this._createContext();
     this.page = this;
   }
@@ -71,21 +85,32 @@ export abstract class Page extends Controller {
     return this.app.views.find(viewName, ns);
   }
 
-  destroy() {
+  destroy(options?: { preserveLocalData?: boolean }) {
+    if (this._isDestroyed) return;
+    this._isDestroyed = true;
     this.emit('destroy');
     this._removeModelListeners();
     for (const id in this._components) {
       const component = this._components[id];
       component.destroy();
     }
-    // Remove all data, refs, listeners, and reactive functions
-    // for the previous page
+    // Remove all data, refs, listeners, and reactive functions for the page.
+    // During a route transition, these are shared with the incoming page and
+    // must remain until that page has rendered.
     const silentModel = this.model.silent();
-    silentModel.destroy('_page');
-    silentModel.destroy('$components');
-    // Unfetch and unsubscribe from all queries and documents
-    if (silentModel.unloadAll) {
+    if (!options || !options.preserveLocalData) {
+      silentModel.destroy('_page');
+      silentModel.destroy('$components');
+    }
+    // Unfetch and unsubscribe only the data loaded by this page's context.
+    if (silentModel.unload) {
+      silentModel.unload(this._contextId);
+    } else if (silentModel.unloadAll) {
       silentModel.unloadAll();
+    }
+    const contexts = (silentModel.root as any)._contexts;
+    if (contexts) {
+      delete contexts[this._contextId];
     }
   }
 
@@ -128,6 +153,7 @@ export class PageForClient extends Page {
   }
 
   attach() {
+    if (!this.app._isPageCurrent(this)) return;
     this.context.pause();
     const ns = this.model.get<string>('$render.ns');
     const titleView = this.getView('TitleElement', ns);
@@ -139,17 +165,23 @@ export class PageForClient extends Page {
     if (this.create) {
       this.create(this.model, this.dom);
     }
+    this.app._setRenderedPage(this);
   }
 
   render(ns: string, _status?: number) {
+    if (this._isDestroyed || !this.app._isPageCurrent(this)) return;
     this.app.emit('render', this);
     this.context.pause();
     this._setRenderParams(ns);
     const titleFragment = this.getFragment('TitleElement', ns);
     const bodyFragment = this.getFragment('BodyElement', ns);
+    // Build the incoming view before tearing down the outgoing one, so the
+    // previous page remains visible and subscribed while data is loading.
+    this.app._destroyPreviousPage(this);
     const titleElement = document.getElementsByTagName('title')[0];
     titleElement.parentNode.replaceChild(titleFragment, titleElement);
     document.body.parentNode.replaceChild(bodyFragment, document.body);
+    this.app._setRenderedPage(this);
     this.context.unpause();
     if (this.create) {
       this.create(this.model, this.dom);

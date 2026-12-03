@@ -241,6 +241,7 @@ export abstract class App extends EventEmitter {
   }
 
   onRoute(callback: OnRouteCallback, page: Page, next: () => void, done: () => void) {
+    if (!this._isPageCurrent(page)) return;
     if (this._waitForAttach) {
       // Cancel any routing before the initial page attachment. Instead, do a
       // render once derby is ready
@@ -255,6 +256,7 @@ export abstract class App extends EventEmitter {
     // If transitional
     if (done) {
       const _done = () => {
+        if (!this._isPageCurrent(page)) return;
         this.emit('routeDone', page, 'transition');
         done();
       };
@@ -263,10 +265,21 @@ export abstract class App extends EventEmitter {
     }
     callback.call(page, page, page.model, page.params, next);
   }
+
+  _isPageCurrent(_page: Page): boolean {
+    return true;
+  }
+
+  _destroyPreviousPage(_page: Page) {}
+
+  _setRenderedPage(_page: Page) {}
 }
 
 export class AppForClient extends App {
   page: PageForClient;
+  _routeGeneration: number;
+  _pendingPage: PageForClient;
+  _renderedPage: PageForClient;
   history: {
     push: (url: string, render?: boolean, state?: object, e?: any) => void,
     replace: (url: string, render?: boolean, state?: object, e?: any) => void,
@@ -275,6 +288,9 @@ export class AppForClient extends App {
 
   constructor(derby, name, filename, options: AppOptions) {
     super(derby, name, filename, options);
+    this._routeGeneration = 0;
+    this._pendingPage = null;
+    this._renderedPage = null;
     this._init(options);
   }
 
@@ -441,19 +457,51 @@ export class AppForClient extends App {
   }
 
   createPage() {
-    this._destroyCurrentPage();
+    const generation = ++this._routeGeneration;
+    this._destroyPendingPage();
     const ClientPage = this.Page as unknown as typeof PageForClient;
     const page = new ClientPage(this, this.model);
+    page._generation = generation;
+    this._pendingPage = page;
     this.page = page;
     this.emit('page', page);
     return page;
   }
 
+  _isPageCurrent(page: Page): boolean {
+    return !page._generation || page._generation === this._routeGeneration;
+  }
+
+  _destroyPendingPage() {
+    const page = this._pendingPage;
+    if (!page || page === this._renderedPage) return;
+    page.destroy({ preserveLocalData: true });
+  }
+
+  _destroyPreviousPage(page: Page) {
+    const previousPage = this._renderedPage;
+    if (!previousPage || previousPage === page) return;
+    this.emit('destroyPage', previousPage);
+    previousPage.destroy({ preserveLocalData: true });
+  }
+
+  _setRenderedPage(page: PageForClient) {
+    this._renderedPage = page;
+    this._pendingPage = null;
+    this.page = page;
+  }
+
   private _destroyCurrentPage() {
-    if (this.page) {
-      this.emit('destroyPage', this.page);
-      this.page.destroy();
+    const pages = [this._renderedPage, this._pendingPage, this.page];
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      if (!page) continue;
+      if (page === this._renderedPage) this.emit('destroyPage', page);
+      page.destroy();
     }
+    this._renderedPage = null;
+    this._pendingPage = null;
+    this.page = null;
   }
 
   private _autoRefresh(_backend?: unknown) {

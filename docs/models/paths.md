@@ -48,7 +48,7 @@ Collection names that begin with dollar signs (`$`) are special local collection
 
 Collection names not prefixed with those special characters are considered remote collections, and will be synced to the server and other clients via ShareDB.
 
-Almost all non-synced data within an application should be stored underneath the `_page` local collection, which Derby to automatically cleans up when the user navigates between pages. Right before rendering a new page, Derby calls `model.destroy('_page')`, which removes all data, references, event listeners, and reactive functions underneath the `_page` collection.
+Almost all non-synced data within an application should be stored underneath the `_page` local collection, which Derby automatically cleans up when a page is destroyed. During client-side routing, the previous page remains mounted until the incoming view is ready, so its `_page` data is not cleared while the next route is loading.
 
 If you have some local data that you would like to be maintained between page renders, it can be stored underneath a different local collection. This is useful for setting data on the server, such as setting `_session.userId` in authentication code. However, be very careful when storing local data outside of `_page`, since bleeding state between pages is likely to be a source of unexpected bugs.
 

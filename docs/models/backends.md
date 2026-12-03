@@ -150,6 +150,6 @@ Racer internally keeps track of the context in which you call subscribe or fetch
 
 However, you generally don't need to worry about calling unsubscribe and unfetch manually. Instead, the `model.unload()` method can be called to unsubscribe and unfetch from all of the subscribes and fetches performed since the last call to unload.
 
-Derby unloads all contexts when doing a full page render, right before invoking route handlers. By default, the actual unsubscribe and unfetch happens after a short delay, so if something gets resubscribed during routing, the item will never end up getting unsubscribed and it will callback immediately.
+Derby gives each client page its own model context. When a route replaces the rendered page, Derby unloads the previous page's context after the incoming view is ready. By default, the actual unsubscribe and unfetch happens after a short delay, so if something gets resubscribed during routing, the item will never end up getting unsubscribed and it will callback immediately.
 
 See the [Contexts documentation](contexts) for more details.

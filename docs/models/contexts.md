@@ -60,4 +60,4 @@ function closeTodos(model) {
 
 ## Automatic unloading on page navigation
 
-Derby uses Racer model contexts to unload the data for the previous page render when it performs client-side routing and a full-page render. When moving away from a page and before calling into the route for the new page, Derby calls `unloadAll()`, removing the data from all subscribes and fetches performed on the prior page.
+Derby uses Racer model contexts to unload the data for the previous page render when it performs client-side routing and a full-page render. Each page loads data in its own context, and Derby unloads that context after the incoming view is ready. This leaves the previous page's data mounted while an asynchronous route is still loading, without unloading data loaded by the new page.
